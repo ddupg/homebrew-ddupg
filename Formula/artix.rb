@@ -5,19 +5,19 @@ class Artix < Formula
 
   on_macos do
     on_intel do
-      url "https://github.com/ddupg/artix/releases/download/v0.3.3/artix-x86_64-apple-darwin.tar.gz"
-      sha256 "2e65553c73b0cd1d33a0df38e208d6420d100241dc8396b0e3fc9471b3aef356"
+      url "https://github.com/ddupg/artix/releases/download/v0.3.4/artix-x86_64-apple-darwin.tar.gz"
+      sha256 "fc72fd95ee5babf240475d55ae255d594b208246b5df4077c136215b878b2019"
     end
     on_arm do
-      url "https://github.com/ddupg/artix/releases/download/v0.3.3/artix-aarch64-apple-darwin.tar.gz"
-      sha256 "3d539028243cca20532149d4187eedc638068f39329113d231be7e7614448329"
+      url "https://github.com/ddupg/artix/releases/download/v0.3.4/artix-aarch64-apple-darwin.tar.gz"
+      sha256 "6acff8c063ebe223ea11d610ca9f34aeb46d40bddc8a214fe10f6b270f9c8075"
     end
   end
 
   on_linux do
     on_intel do
-      url "https://github.com/ddupg/artix/releases/download/v0.3.3/artix-x86_64-unknown-linux-gnu.tar.gz"
-      sha256 "8d455d30cbb9191bf5c171410b6bc3f88fd5632a62eb136e3ca8bff63f4e16b7"
+      url "https://github.com/ddupg/artix/releases/download/v0.3.4/artix-x86_64-unknown-linux-gnu.tar.gz"
+      sha256 "b409d61296b7bb3bdd815a21dfc0c8c9d59509bb25fa9359f7e76863373674e0"
     end
   end
 
