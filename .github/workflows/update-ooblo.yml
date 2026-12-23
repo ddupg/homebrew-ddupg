@@ -80,8 +80,12 @@ jobs:
           brew install --cask ddupg/ddupg/ooblo
           app=/Applications/Ooblo.app
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "${TAG#v}"
+          architectures=$(lipo -archs "$app/Contents/MacOS/Ooblo")
           for arch in arm64 x86_64; do
-            lipo -verify_arch "$arch" "$app/Contents/MacOS/Ooblo"
+            if [[ " $architectures " != *" $arch "* ]]; then
+              echo "::error::Missing $arch in Ooblo (found $architectures)"
+              exit 1
+            fi
           done
           codesign --verify --strict --deep "$app"
 
