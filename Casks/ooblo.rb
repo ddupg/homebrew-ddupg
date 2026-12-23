@@ -1,8 +1,8 @@
 cask "ooblo" do
-  version "0.1.1"
-  sha256 "0c15982c2de4066d987c67d3894fffeecbac13691ece14736e8153a65c5a1ec6"
+  version "0.1.2"
+  sha256 "c2a742b9878eba17a7f2528246e4d1cc8a6ff73713cd4d7e1c587f2a1a112cf3"
 
-  url "https://github.com/ddupg/ooblo/releases/download/v0.1.1/Ooblo-0.1.1-macos.zip"
+  url "https://github.com/ddupg/ooblo/releases/download/v0.1.2/Ooblo-0.1.2-macos.zip"
   name "Ooblo"
   desc "Native menu bar inbox for GitHub notifications"
   homepage "https://github.com/ddupg/ooblo"
