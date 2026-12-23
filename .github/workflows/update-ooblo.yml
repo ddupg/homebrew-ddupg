@@ -1,0 +1,116 @@
+name: update ooblo cask
+
+run-name: Update ooblo ${{ inputs.tag_name || github.event.client_payload.tag_name }} (${{ github.event.client_payload.dispatch_id || 'manual' }})
+
+on:
+  repository_dispatch:
+    types: [ooblo_release_published]
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: Ooblo release tag, e.g. v0.1.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-ooblo-cask
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag_name || github.event.client_payload.tag_name }}
+
+jobs:
+  validate:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    outputs:
+      changed: ${{ steps.update.outputs.changed }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Generate Cask from the release checksum
+        id: update
+        env:
+          SOURCE_REPO: ${{ github.event.client_payload.source_repo }}
+          VERSION: ${{ github.event.client_payload.version }}
+          DISPATCH_ID: ${{ github.event.client_payload.dispatch_id }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Expected vMAJOR.MINOR.PATCH"
+            exit 1
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == repository_dispatch ]]; then
+            [[ "$SOURCE_REPO" == ddupg/ooblo && "$TAG" == "v$VERSION" && -n "$DISPATCH_ID" ]] || {
+              echo "::error::Invalid Ooblo release payload"
+              exit 1
+            }
+          fi
+
+          asset="Ooblo-${TAG#v}-macos.zip"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/ddupg/ooblo/releases/download/$TAG/$asset.sha256" \
+            | ruby scripts/update_ooblo_cask.rb "$TAG"
+
+          git add Casks/ooblo.rb
+          if git diff --cached --quiet -- Casks/ooblo.rb; then
+            echo "Cask already matches $TAG"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install and verify the release with Homebrew
+        if: steps.update.outputs.changed == 'true'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: |
+          set -euo pipefail
+          tap="$(brew --repository)/Library/Taps/ddupg/homebrew-ddupg"
+          mkdir -p "$(dirname "$tap")"
+          ln -s "$GITHUB_WORKSPACE" "$tap"
+          if brew help trust >/dev/null 2>&1; then
+            brew trust --cask ddupg/ddupg/ooblo
+          fi
+          brew install --cask ddupg/ddupg/ooblo
+          app=/Applications/Ooblo.app
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "${TAG#v}"
+          for arch in arm64 x86_64; do
+            lipo -verify_arch "$arch" "$app/Contents/MacOS/Ooblo"
+          done
+          codesign --verify --strict --deep "$app"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.update.outputs.changed == 'true'
+        with:
+          name: validated-ooblo-cask
+          path: Casks/ooblo.rb
+          if-no-files-found: error
+
+  push:
+    needs: validate
+    if: needs.validate.outputs.changed == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: validated-ooblo-cask
+          path: Casks
+
+      - name: Commit and push Cask
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/ooblo.rb
+          git commit -m "Update ooblo to $TAG"
+          git push origin HEAD:main
