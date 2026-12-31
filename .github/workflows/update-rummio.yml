@@ -1,9 +1,16 @@
 name: Update Rummio Cask
 
+run-name: Update Rummio ${{ inputs.tag_name || github.event.client_payload.tag_name }} (${{ github.event.client_payload.dispatch_id || 'manual' }})
+
 on:
-  schedule:
-    - cron: '23 * * * *'
+  repository_dispatch:
+    types: [rummio_release_published]
   workflow_dispatch:
+    inputs:
+      tag_name:
+        description: Rummio release tag, e.g. v0.1.0
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -23,26 +30,31 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - name: Generate the Cask from the latest stable release
+      - name: Generate the Cask from the published release
         id: cask
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag_name || github.event.client_payload.tag_name }}
+          SOURCE_REPO: ${{ github.event.client_payload.source_repo }}
+          DISPATCH_ID: ${{ github.event.client_payload.dispatch_id }}
         run: |
           set -euo pipefail
           repo=ddupg/rummio
-          tag=$(gh release list -R "$repo" --exclude-drafts --exclude-pre-releases \
-            --limit 1 --json tagName --jq '.[0].tagName // empty')
-          if [[ -z "$tag" ]]; then
-            echo "No stable release yet"
-            exit 0
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Invalid release tag"; exit 1; }
+          if [[ "$GITHUB_EVENT_NAME" == repository_dispatch ]]; then
+            [[ "$SOURCE_REPO" == "$repo" && "$DISPATCH_ID" =~ ^rummio-[0-9]+-[0-9]+$ ]] || {
+              echo "::error::Invalid Rummio release notification"
+              exit 1
+            }
           fi
-          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          asset="Rummio-${tag#v}-macos-arm64.dmg"
-          gh release download "$tag" -R "$repo" -p "$asset.sha256" -O - \
-            | ruby scripts/update_rummio_cask.rb "$tag"
+          gh release view "$TAG" -R "$repo" --json isDraft,isPrerelease \
+            | jq -e '(.isDraft == false) and (.isPrerelease == false)'
+          asset="Rummio-${TAG#v}-macos-arm64.dmg"
+          gh release download "$TAG" -R "$repo" -p "$asset.sha256" -O - \
+            | ruby scripts/update_rummio_cask.rb "$TAG"
           git add Casks/rummio.rb
           if ! git diff --cached --quiet -- Casks/rummio.rb; then
-            echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+            echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.cask.outputs.version != ''
