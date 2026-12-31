@@ -29,6 +29,6 @@ To retry an update, run **update ooblo cask** on `main` with the published tag
 Install [Rummio](https://github.com/ddupg/rummio) on Apple Silicon with
 `brew install --cask ddupg/ddupg/rummio`. The app is ad hoc signed and not notarized.
 
-**Update Rummio Cask** checks for stable releases hourly. Run it manually on
-`main` for an immediate update or retry. It installs the DMG with Homebrew
-and verifies the app before updating the tap.
+Rummio triggers **Update Rummio Cask** after publishing a release. Run it
+manually on `main` with a tag such as `v0.1.0` to retry. It installs the DMG
+with Homebrew and verifies the app before updating the tap.
