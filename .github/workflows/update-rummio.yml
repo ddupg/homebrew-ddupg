@@ -1,0 +1,107 @@
+name: Update Rummio Cask
+
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-rummio-cask
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.cask.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Generate the Cask from the latest stable release
+        id: cask
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo=ddupg/rummio
+          tag=$(gh release list -R "$repo" --exclude-drafts --exclude-pre-releases \
+            --limit 1 --json tagName --jq '.[0].tagName // empty')
+          if [[ -z "$tag" ]]; then
+            echo "No stable release yet"
+            exit 0
+          fi
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          asset="Rummio-${tag#v}-macos-arm64.dmg"
+          gh release download "$tag" -R "$repo" -p "$asset.sha256" -O - \
+            | ruby scripts/update_rummio_cask.rb "$tag"
+          git add Casks/rummio.rb
+          if ! git diff --cached --quiet -- Casks/rummio.rb; then
+            echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.cask.outputs.version != ''
+        with:
+          name: rummio-cask
+          path: Casks/rummio.rb
+          if-no-files-found: error
+          overwrite: true
+
+  verify:
+    needs: prepare
+    if: needs.prepare.outputs.version != ''
+    runs-on: macos-latest
+    timeout-minutes: 15
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rummio-cask
+          path: Casks
+      - name: Install the published DMG with Homebrew
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          set -euo pipefail
+          tap="$(brew --repository)/Library/Taps/ddupg/homebrew-ddupg"
+          mkdir -p "$(dirname "$tap")"
+          ln -s "$GITHUB_WORKSPACE" "$tap"
+          if brew help trust >/dev/null 2>&1; then
+            brew trust --cask ddupg/ddupg/rummio
+          fi
+          brew install --cask ddupg/ddupg/rummio
+          app=/Applications/Rummio.app
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$VERSION"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = io.github.ddupg.rummio
+          test "$(lipo -archs "$app/Contents/MacOS/rummio")" = arm64
+          test "$(readlink "$app/Contents/MacOS/rummio-mcp")" = rummio
+          codesign --verify --strict --deep "$app"
+
+  push:
+    needs: [prepare, verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rummio-cask
+          path: Casks
+      - name: Publish the verified Cask
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/rummio.rb
+          git commit -m "chore: update Rummio to $VERSION"
+          git push origin HEAD:main
